@@ -1,111 +1,148 @@
 #include <memory>
 #include <thread>
 
+#include <rclcpp/rclcpp.hpp>
+#include <moveit/planning_scene/planning_scene.h>
+#include <moveit/planning_scene_interface/planning_scene_interface.h>
+#include <moveit/task_constructor/task.h>
+#include <moveit/task_constructor/solvers.h>
+#include <moveit/task_constructor/stages.h>
 #include <geometry_msgs/msg/pose.hpp>
 #include <moveit_msgs/msg/collision_object.hpp>
 #include <moveit_msgs/msg/move_it_error_codes.hpp>
-#include <moveit/planning_scene_interface/planning_scene_interface.h>
-#include <moveit/task_constructor/solvers.h>
-#include <moveit/task_constructor/stages.h>
-#include <moveit/task_constructor/task.h>
-#include <rclcpp/rclcpp.hpp>
 #include <shape_msgs/msg/solid_primitive.hpp>
+#if __has_include(<tf2_geometry_msgs/tf2_geometry_msgs.hpp>)
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
+#else
+#include <tf2_geometry_msgs/tf2_geometry_msgs.h>
+#endif
+#if __has_include(<tf2_eigen/tf2_eigen.hpp>)
+#include <tf2_eigen/tf2_eigen.hpp>
+#else
+#include <tf2_eigen/tf2_eigen.h>
+#endif
 
-static const rclcpp::Logger LOGGER = rclcpp::get_logger("ur_onrobot_mtc");
+static const rclcpp::Logger LOGGER = rclcpp::get_logger("mtc_tutorial");
 namespace mtc = moveit::task_constructor;
 
-class MinimalTaskNode
+class MTCTaskNode
 {
 public:
-  explicit MinimalTaskNode(const rclcpp::NodeOptions& options)
-    : node_(std::make_shared<rclcpp::Node>("ur_onrobot_mtc_minimal", options))
-  {
-  }
+  MTCTaskNode(const rclcpp::NodeOptions& options);
 
-  rclcpp::node_interfaces::NodeBaseInterface::SharedPtr getNodeBaseInterface()
-  {
-    return node_->get_node_base_interface();
-  }
+  rclcpp::node_interfaces::NodeBaseInterface::SharedPtr getNodeBaseInterface();
 
-  void setupPlanningScene()
-  {
-    moveit_msgs::msg::CollisionObject object;
-    object.id = "object";
-    object.header.frame_id = "world";
-    object.primitives.resize(1);
-    object.primitives[0].type = shape_msgs::msg::SolidPrimitive::CYLINDER;
-    object.primitives[0].dimensions = { 0.1, 0.02 };
+  void doTask();
 
-    geometry_msgs::msg::Pose pose;
-    pose.position.x = 0.4;
-    pose.position.y = -0.25;
-    pose.position.z = 0.1;
-    pose.orientation.w = 1.0;
-
-    object.primitive_poses.push_back(pose);
-    object.operation = moveit_msgs::msg::CollisionObject::ADD;
-
-    moveit::planning_interface::PlanningSceneInterface planning_scene_interface;
-    planning_scene_interface.applyCollisionObject(object);
-  }
-
-  void doTask()
-  {
-    task_ = createTask();
-
-    try
-    {
-      task_.init();
-    }
-    catch (mtc::InitStageException& exception)
-    {
-      RCLCPP_ERROR_STREAM(LOGGER, exception);
-      return;
-    }
-
-    if (!task_.plan(5))
-    {
-      RCLCPP_ERROR_STREAM(LOGGER, "Task planning failed");
-      return;
-    }
-
-    task_.introspection().publishSolution(*task_.solutions().front());
-    const auto result = task_.execute(*task_.solutions().front());
-    if (result.val != moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
-    {
-      RCLCPP_ERROR_STREAM(LOGGER, "Task execution failed");
-    }
-  }
+  void setupPlanningScene();
 
 private:
-  mtc::Task createTask()
-  {
-    mtc::Task task;
-    task.stages()->setName("minimal demo task");
-    task.loadRobotModel(node_);
-
-    constexpr auto kArmGroupName = "ur_onrobot_manipulator";
-    constexpr auto kHandGroupName = "ur_onrobot_gripper";
-    constexpr auto kHandFrame = "gripper_tcp";
-
-    task.setProperty("group", kArmGroupName);
-    task.setProperty("eef", kHandGroupName);
-    task.setProperty("ik_frame", kHandFrame);
-
-    task.add(std::make_unique<mtc::stages::CurrentState>("current"));
-
-    auto interpolation_planner = std::make_shared<mtc::solvers::JointInterpolationPlanner>();
-    auto open_hand = std::make_unique<mtc::stages::MoveTo>("open gripper", interpolation_planner);
-    open_hand->setGroup(kHandGroupName);
-    open_hand->setGoal("open");
-    task.add(std::move(open_hand));
-
-    return task;
-  }
-
+  // Compose an MTC task from a series of stages.
+  mtc::Task createTask();
   mtc::Task task_;
   rclcpp::Node::SharedPtr node_;
 };
+
+rclcpp::node_interfaces::NodeBaseInterface::SharedPtr MTCTaskNode::getNodeBaseInterface()
+{
+  return node_->get_node_base_interface();
+}
+
+MTCTaskNode::MTCTaskNode(const rclcpp::NodeOptions& options)
+  : node_{ std::make_shared<rclcpp::Node>("mtc_node", options) }
+{
+}
+
+void MTCTaskNode::setupPlanningScene()
+{
+  moveit_msgs::msg::CollisionObject object;
+  object.id = "object";
+  object.header.frame_id = "world";
+  object.primitives.resize(1);
+  object.primitives[0].type = shape_msgs::msg::SolidPrimitive::CYLINDER;
+  object.primitives[0].dimensions = { 0.1, 0.02 };
+
+  geometry_msgs::msg::Pose pose;
+  pose.position.x = 0.3;
+  pose.position.y = -0.2;
+  pose.position.z = 0.02;
+  pose.orientation.x = 0.707;
+  pose.orientation.y = 0.0;
+  pose.orientation.z = 0.0;
+  pose.orientation.w = 0.707;
+  object.primitive_poses.push_back(pose);
+  object.operation = object.ADD;
+
+  moveit::planning_interface::PlanningSceneInterface psi;
+  psi.applyCollisionObject(object);
+}
+
+void MTCTaskNode::doTask()
+{
+  task_ = createTask();
+
+  try
+  {
+    task_.init();
+  }
+  catch (mtc::InitStageException& e)
+  {
+    RCLCPP_ERROR_STREAM(LOGGER, e);
+    return;
+  }
+
+  if (!task_.plan(5))
+  {
+    RCLCPP_ERROR_STREAM(LOGGER, "Task planning failed");
+    return;
+  }
+  task_.introspection().publishSolution(*task_.solutions().front());
+
+  auto result = task_.execute(*task_.solutions().front());
+  if (result.val != moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
+  {
+    RCLCPP_ERROR_STREAM(LOGGER, "Task execution failed");
+    return;
+  }
+
+  return;
+}
+
+mtc::Task MTCTaskNode::createTask()
+{
+  mtc::Task task;
+  task.stages()->setName("demo task");
+  task.loadRobotModel(node_);
+
+  const auto& arm_group_name = "ur_onrobot_manipulator";
+  const auto& hand_group_name = "ur_onrobot_gripper";
+  const auto& hand_frame = "gripper_tcp";
+
+  // Set task properties
+  task.setProperty("group", arm_group_name);
+  task.setProperty("eef", hand_group_name);
+  task.setProperty("ik_frame", hand_frame);
+
+// Disable warnings for this line, as it's a variable that's set but not used in this example
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
+  mtc::Stage* current_state_ptr = nullptr;  // Forward current_state on to grasp pose generator
+#pragma GCC diagnostic pop
+
+  auto stage_state_current = std::make_unique<mtc::stages::CurrentState>("current");
+  current_state_ptr = stage_state_current.get();
+  task.add(std::move(stage_state_current));
+
+  auto interpolation_planner = std::make_shared<mtc::solvers::JointInterpolationPlanner>();
+
+  auto stage_open_hand =
+      std::make_unique<mtc::stages::MoveTo>("open hand", interpolation_planner);
+  stage_open_hand->setGroup(hand_group_name);
+  stage_open_hand->setGoal("open");
+  task.add(std::move(stage_open_hand));
+
+  return task;
+}
 
 int main(int argc, char** argv)
 {
@@ -114,17 +151,17 @@ int main(int argc, char** argv)
   rclcpp::NodeOptions options;
   options.automatically_declare_parameters_from_overrides(true);
 
-  auto task_node = std::make_shared<MinimalTaskNode>(options);
+  auto mtc_task_node = std::make_shared<MTCTaskNode>(options);
   rclcpp::executors::MultiThreadedExecutor executor;
 
-  auto spin_thread = std::make_unique<std::thread>([&executor, &task_node]() {
-    executor.add_node(task_node->getNodeBaseInterface());
+  auto spin_thread = std::make_unique<std::thread>([&executor, &mtc_task_node]() {
+    executor.add_node(mtc_task_node->getNodeBaseInterface());
     executor.spin();
-    executor.remove_node(task_node->getNodeBaseInterface());
+    executor.remove_node(mtc_task_node->getNodeBaseInterface());
   });
 
-  task_node->setupPlanningScene();
-  task_node->doTask();
+  mtc_task_node->setupPlanningScene();
+  mtc_task_node->doTask();
 
   rclcpp::shutdown();
   spin_thread->join();
