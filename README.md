@@ -1,5 +1,9 @@
 # moveit2_tutorials_ur_onrobot
 
+This repo accompanies the YouTube video below. Watch the video here:
+
+[![Watch the video on YouTube](https://img.youtube.com/vi/MxNHT5QaHlg/maxresdefault.jpg)](https://www.youtube.com/watch?v=MxNHT5QaHlg)
+
 Following the MoveIt 2 tutorial examples, but with a [UR manipulator + OnRobot gripper] robot instead of the Panda.
 
 Before using this repo, make sure to have the [UR_OnRobot_ROS2](https://github.com/tonydle/UR_OnRobot_ROS2) package set up and working. If you have not already set that up, go there first and follow its installation instructions.
